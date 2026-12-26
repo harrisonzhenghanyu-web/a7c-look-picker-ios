@@ -1,0 +1,27 @@
+name: A7CLookPicker
+options:
+  bundleIdPrefix: com.a7clookpicker
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    PRODUCT_BUNDLE_IDENTIFIER: com.a7clookpicker.app
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_LANGUAGE: zh-Hans
+    INFOPLIST_FILE: A7CLookPicker/Info.plist
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    TARGETED_DEVICE_FAMILY: "1"
+    ENABLE_BITCODE: NO
+targets:
+  A7CLookPicker:
+    type: application
+    platform: iOS
+    sources:
+      - path: A7CLookPicker
+    settings:
+      base:
+        CODE_SIGN_STYLE: Automatic
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        SWIFT_OPTIMIZATION_LEVEL: "-Onone"
