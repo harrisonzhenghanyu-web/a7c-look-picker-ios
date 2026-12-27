@@ -9,6 +9,8 @@ struct RemotePhoto: Codable {
 struct RemotePhotosResp: Codable {
     let ok: Bool
     let photos: [RemotePhoto]?
+    let hasMore: Bool?
+    let nextOffset: Int?
 }
 
 struct RemotePack: Codable, Identifiable {
@@ -48,12 +50,34 @@ enum CameraWifiClient {
     }
 
     static func listPhotos(host: String) async throws -> [RemotePhoto] {
-        guard let url = URL(string: "\(host)/api/photos") else { throw URLError(.badURL) }
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 8
-        let (data, _) = try await URLSession.shared.data(for: req)
-        let decoded = try JSONDecoder().decode(RemotePhotosResp.self, from: data)
-        return decoded.photos ?? []
+        var result: [RemotePhoto] = []
+        var seen = Set<String>()
+        var offset = 0
+        let pageSize = 300
+        var page = 0
+        var hasMore = true
+
+        while hasMore && page < 50 {
+            page += 1
+            guard let url = URL(string: "\(host)/api/photos?offset=\(offset)&limit=\(pageSize)") else {
+                throw URLError(.badURL)
+            }
+            var req = URLRequest(url: url)
+            req.timeoutInterval = 10
+            let (data, _) = try await URLSession.shared.data(for: req)
+            let decoded = try JSONDecoder().decode(RemotePhotosResp.self, from: data)
+            let items = decoded.photos ?? []
+            for p in items {
+                let key = "\(p.dir ?? "100MSDCF")/\(p.name)"
+                if seen.insert(key).inserted {
+                    result.append(p)
+                }
+            }
+            let next = decoded.nextOffset ?? (offset + items.count)
+            hasMore = (decoded.hasMore ?? false) && !items.isEmpty && next > offset
+            offset = next
+        }
+        return result
     }
 
     static func fetchHead(host: String, name: String, dir: String) async throws -> Data {
