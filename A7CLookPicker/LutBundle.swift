@@ -47,8 +47,8 @@ enum LutBundle {
         for i in 0..<cnt {
             let start = headerSize + i * recSize
             let body = Data(data[start..<(start + recSize - 4)])
-            let idStr = readCString(body, offset: 0, maxLen: 24)
-            let nameStr = readCString(body, offset: 24, maxLen: 32)
+            let idStr = readCString(body, offset: 0, maxLen: 32)
+            let nameStr = readCString(body, offset: 32, maxLen: 64)
             result.append(LutLookRecord(
                 id: idStr.isEmpty ? "look-\(i + 1)" : idStr,
                 name: nameStr.isEmpty ? "Look \(i + 1)" : nameStr,
@@ -71,8 +71,8 @@ enum LutBundle {
         for (idx, lk) in looks.enumerated() {
             var body = lk.rawBody ?? makeNeutralBody()
             if body.count != recSize - 4 { body = makeNeutralBody() }
-            writeCString(&body, offset: 0, maxLen: 24, lk.id.isEmpty ? "look-\(idx + 1)" : lk.id)
-            writeCString(&body, offset: 24, maxLen: 32, lk.name)
+            writeCString(&body, offset: 0, maxLen: 32, lk.id.isEmpty ? "look-\(idx + 1)" : lk.id)
+            writeCString(&body, offset: 32, maxLen: 64, lk.name)
             out.append(body)
             appendU32LE(&out, crc32(body))
         }

@@ -17,6 +17,7 @@ struct LutManagerView: View {
     @State private var activePackName: String? = nil
     @State private var activePackURL: URL? = nil
     @State private var goPackDetail = false
+    @State private var goMarket = false
     @State private var alertMsg: String? = nil
 
     var body: some View {
@@ -74,6 +75,40 @@ struct LutManagerView: View {
                 .padding(14)
                 .background(Palette.white)
                 .cornerRadius(16)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 10)
+
+                // LUT Market Entry Card
+                Button {
+                    Haptics.tap()
+                    goMarket = true
+                } label: {
+                    HStack(spacing: 12) {
+                        Text("市场")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(Palette.green)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Palette.green.opacity(0.14))
+                            .cornerRadius(12)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("LUT 滤镜市场")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundColor(Palette.ink)
+                            Text("联网下载滤镜包到本地缓存，离线推相机或导出")
+                                .font(.system(size: 11))
+                                .foregroundColor(Palette.inkDim)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Text("逛逛 ›")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(Palette.green)
+                    }
+                    .padding(14)
+                    .background(Palette.white)
+                    .cornerRadius(16)
+                }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 10)
 
@@ -140,6 +175,9 @@ struct LutManagerView: View {
         .onAppear { refresh() }
         .navigationDestination(isPresented: $goPackDetail) {
             LutPackDetailView(wifiMode: isWifiMode, packName: activePackName ?? "pack.bin", localURL: activePackURL)
+        }
+        .navigationDestination(isPresented: $goMarket) {
+            LutMarketView()
         }
         .fileImporter(isPresented: $showImportBin, allowedContentTypes: [.data], allowsMultipleSelection: true) { res in
             if case .success(let urls) = res {

@@ -138,9 +138,11 @@ enum CameraWifiClient {
         req.timeoutInterval = 15
         req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         req.httpBody = blob
-        let (_, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await URLSession.shared.data(for: req)
         if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
-            throw NSError(domain: "A7CWifi", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"])
+            let body = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let msg = body.isEmpty ? "HTTP \(http.statusCode)" : "HTTP \(http.statusCode)：\(body)"
+            throw NSError(domain: "A7CWifi", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: msg])
         }
     }
 
