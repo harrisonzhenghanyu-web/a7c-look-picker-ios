@@ -16,6 +16,7 @@ struct GalleryPickerView: View {
     @State private var showFileImporter = false
     @State private var previewIndex: Int? = nil
     @State private var showPreview = false
+    @State private var goWatermark = false
     @State private var busyProgress: Double = 0
     @State private var showProgress = false
     @State private var alertMsg: String? = nil
@@ -228,6 +229,9 @@ struct GalleryPickerView: View {
         .onAppear {
             if entries.isEmpty { reloadCurrent() }
         }
+        .navigationDestination(isPresented: $goWatermark) {
+            WatermarkEditorView()
+        }
         .sheet(isPresented: $showFilterSheet) {
             FilterSheetView(entries: entries, selectedFilters: $selectedFilters, unsavedOnly: $unsavedOnly, savedNames: store.savedNames)
         }
@@ -241,7 +245,9 @@ struct GalleryPickerView: View {
                     wifiHost: store.wifiHost,
                     onGoWatermark: { targets in
                         showPreview = false
-                        sendToWatermark(targets)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                            sendToWatermark(targets)
+                        }
                     }
                 )
             }
@@ -503,10 +509,7 @@ struct GalleryPickerView: View {
                 return
             }
             store.handoffItems = items
-            dismiss()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                store.navigateToWatermark = true
-            }
+            goWatermark = true
         }
     }
 }

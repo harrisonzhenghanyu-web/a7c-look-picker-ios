@@ -5,28 +5,112 @@ import UIKit
 enum ExifAndThumb {
 
     static func parseArtist(_ raw: String) -> LookEvent? {
-        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let s = raw.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\0")))
         guard !s.isEmpty else { return nil }
         let parts = s.split(separator: "|", omittingEmptySubsequences: false).map { String($0) }
-        guard parts.count >= 4, parts[0] == "A7C" else { return nil }
-        var pack = parts[1].trimmingCharacters(in: .whitespaces)
+        guard parts.count >= 2, parts[0].trimmingCharacters(in: .whitespaces).uppercased() == "A7C" else { return nil }
+        let p1 = parts[1].trimmingCharacters(in: .whitespaces)
+        if p1.uppercased() == "OFF" || p1.uppercased() == "STOCK" {
+            return LookEvent(pack: "", slot: 0, lookName: "Stock", strength: 0, isOff: true)
+        }
+        guard parts.count >= 4 else { return nil }
+        var pack = p1
         if pack.lowercased() == "builtin" { pack = "内置默认包" }
         if pack.lowercased().hasSuffix(".bin") { pack = String(pack.dropLast(4)) }
-        let slot = Int(parts[2]) ?? 0
+        let slot = Int(parts[2].trimmingCharacters(in: .whitespaces)) ?? 0
         let look = parts[3].trimmingCharacters(in: .whitespaces)
-        let strength = parts.count >= 5 ? (Int(parts[4]) ?? 100) : 100
+        let strength = parts.count >= 5 ? (Int(parts[4].trimmingCharacters(in: .whitespaces)) ?? 100) : 100
         let isOff = look.lowercased() == "stock" || look.lowercased() == "off" || strength == 0
         return LookEvent(pack: pack, slot: slot, lookName: look.isEmpty ? "未知滤镜" : look, strength: strength, isOff: isOff)
+    }
+
+    /**
+     * 直接解析 JPEG APP1 TIFF IFD0 中的 Artist (0x013B) 原始字节并按 UTF-8 解码，
+     * 避免 iOS ImageIO 将中文 UTF-8 误当作 ASCII/Latin-1 导致滤镜名乱码或丢失。
+     */
+    static func extractRawArtistUTF8(from data: Data) -> String? {
+        let bytes = [UInt8](data)
+        guard bytes.count >= 16, bytes[0] == 0xFF, bytes[1] == 0xD8 else { return nil }
+
+        var pos = 2
+        while pos + 4 < bytes.count, bytes[pos] == 0xFF {
+            let marker = bytes[pos + 1]
+            if marker == 0xDA || marker == 0xD9 { break }
+            let segLen = (Int(bytes[pos + 2]) << 8) | Int(bytes[pos + 3])
+            if segLen < 2 { break }
+
+            if marker == 0xE1, pos + 10 < bytes.count {
+                // Check "Exif\0\0"
+                if bytes[pos + 4] == 0x45, bytes[pos + 5] == 0x78, bytes[pos + 6] == 0x69,
+                   bytes[pos + 7] == 0x66, bytes[pos + 8] == 0x00, bytes[pos + 9] == 0x00 {
+                    let ts = pos + 10
+                    guard ts + 8 <= bytes.count else { return nil }
+                    let le = (bytes[ts] == 0x49 && bytes[ts + 1] == 0x49)
+                    let be = (bytes[ts] == 0x4D && bytes[ts + 1] == 0x4D)
+                    guard le || be else { return nil }
+
+                    func u16(_ o: Int) -> Int {
+                        guard o >= 0 && o + 2 <= bytes.count else { return 0 }
+                        return le
+                            ? (Int(bytes[o]) | (Int(bytes[o + 1]) << 8))
+                            : ((Int(bytes[o]) << 8) | Int(bytes[o + 1]))
+                    }
+                    func u32(_ o: Int) -> Int {
+                        guard o >= 0 && o + 4 <= bytes.count else { return 0 }
+                        return le
+                            ? (Int(bytes[o]) | (Int(bytes[o + 1]) << 8) | (Int(bytes[o + 2]) << 16) | (Int(bytes[o + 3]) << 24))
+                            : ((Int(bytes[o]) << 24) | (Int(bytes[o + 1]) << 16) | (Int(bytes[o + 2]) << 8) | Int(bytes[o + 3]))
+                    }
+
+                    guard u16(ts + 2) == 0x002A else { return nil }
+                    let ifd0Off = ts + u32(ts + 4)
+                    guard ifd0Off + 2 <= bytes.count else { return nil }
+                    let count = u16(ifd0Off)
+                    for i in 0..<count {
+                        let eOff = ifd0Off + 2 + i * 12
+                        guard eOff + 12 <= bytes.count else { break }
+                        let tag = u16(eOff)
+                        if tag == 0x013B {
+                            let type = u16(eOff + 2)
+                            let cnt = u32(eOff + 4)
+                            let elemSize: Int
+                            switch type {
+                            case 1, 2, 7: elemSize = 1
+                            case 3: elemSize = 2
+                            case 4, 9: elemSize = 4
+                            case 5, 10: elemSize = 8
+                            default: elemSize = 1
+                            }
+                            let total = elemSize * cnt
+                            let vOff = total <= 4 ? (eOff + 8) : (ts + u32(eOff + 8))
+                            guard vOff >= 0 && vOff + cnt <= bytes.count && cnt > 0 else { return nil }
+                            let rawSlice = Data(bytes[vOff..<(vOff + cnt)])
+                            let trimmed = rawSlice.prefix { $0 != 0 }
+                            if let s = String(data: trimmed, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+                                return s
+                            }
+                        }
+                    }
+                    return nil
+                }
+            }
+            pos += 2 + segLen
+        }
+        return nil
     }
 
     static func parseHead(data: Data, filename: String) -> (meta: PhotoMeta, entry: LookEvent?, thumb: UIImage?) {
         var meta = PhotoMeta(filename: filename)
         var thumb: UIImage? = nil
 
+        if let rawArtist = extractRawArtistUTF8(from: data) {
+            meta.artistRaw = rawArtist
+        }
+
         if let src = CGImageSourceCreateWithData(data as CFData, nil) {
             if let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
                 if let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
-                    if let artist = tiff[kCGImagePropertyTIFFArtist] as? String {
+                    if meta.artistRaw.isEmpty, let artist = tiff[kCGImagePropertyTIFFArtist] as? String {
                         meta.artistRaw = artist
                     }
                     if let model = tiff[kCGImagePropertyTIFFModel] as? String {
@@ -71,13 +155,24 @@ enum ExifAndThumb {
 
     static func parseFullFile(url: URL) -> (meta: PhotoMeta, entry: LookEvent?, thumb: UIImage?) {
         let filename = url.lastPathComponent
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else {
-            return (PhotoMeta(filename: filename), nil, nil)
-        }
         var meta = PhotoMeta(filename: filename)
+
+        if let fh = try? FileHandle(forReadingFrom: url) {
+            defer { try? fh.close() }
+            if let head = try? fh.read(upToCount: 131072), !head.isEmpty,
+               let rawArtist = extractRawArtistUTF8(from: head) {
+                meta.artistRaw = rawArtist
+            }
+        }
+
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            return (meta, parseArtist(meta.artistRaw), nil)
+        }
         if let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
             if let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
-                meta.artistRaw = (tiff[kCGImagePropertyTIFFArtist] as? String) ?? ""
+                if meta.artistRaw.isEmpty {
+                    meta.artistRaw = (tiff[kCGImagePropertyTIFFArtist] as? String) ?? ""
+                }
                 meta.camera = ((tiff[kCGImagePropertyTIFFModel] as? String) ?? "").trimmingCharacters(in: .whitespaces)
             }
             if let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any] {
